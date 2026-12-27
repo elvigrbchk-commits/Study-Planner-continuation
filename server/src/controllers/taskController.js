@@ -16,13 +16,6 @@ export function getTasks(req, res) {
 
 export function getTask(req, res) {
     const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-            message: "Invalid task ID"
-        });
-    }
-
     const task = getTaskById(id);
 
     if (!task) {
@@ -33,6 +26,7 @@ export function getTask(req, res) {
 
     res.status(200).json(task);
 }
+
 export function createTaskController(req, res) {
     const newTask = createTask(req.body);
 
@@ -41,14 +35,9 @@ export function createTaskController(req, res) {
         task: newTask
     });
 }
+
 export function updateTaskController(req, res) {
     const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-            message: "Invalid task ID"
-        });
-    }
 
     const updatedTask = updateTask(id, req.body);
 
@@ -63,14 +52,9 @@ export function updateTaskController(req, res) {
         task: updatedTask
     });
 }
+
 export function deleteTaskController(req, res) {
     const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-            message: "Invalid task ID"
-        });
-    }
 
     const isDeleted = deleteTask(id);
 
