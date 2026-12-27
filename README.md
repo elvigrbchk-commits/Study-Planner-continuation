@@ -53,6 +53,14 @@ server/
 ├── package.json
 ├── package-lock.json
 └── README.md
+
+- controllers/ — Handles requests and responses.
+- middleware/ — Handles logging, validation and errors.
+- models/ — Stores data and implements CRUD operations.
+- routes/ — Defines REST API endpoints.
+- app.js — Configures the Express application.
+- server.js — Starts the HTTP server.
+- client/ — Contains the frontend interface.
 ```
 
 ## Task Data Structure
