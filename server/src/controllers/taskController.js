@@ -40,3 +40,25 @@ export function createTaskController(req, res) {
         task: newTask
     });
 }
+export function updateTaskController(req, res) {
+    const id = Number(req.params.id);
+
+    if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({
+            message: "Invalid task ID"
+        });
+    }
+
+    const updatedTask = updateTask(id, req.body);
+
+    if (!updatedTask) {
+        return res.status(404).json({
+            message: "Task not found"
+        });
+    }
+
+    res.status(200).json({
+        message: "Task updated successfully",
+        task: updatedTask
+    });
+}
