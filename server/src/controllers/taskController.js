@@ -1,6 +1,7 @@
 import {
     getAllTasks,
-    getTaskById
+    getTaskById,
+    createTask
 } from "../models/taskModel.js";
 
 export function getTasks(req, res) {
