@@ -1,7 +1,8 @@
 import {
     getAllTasks,
     getTaskById,
-    createTask
+    createTask,
+    updateTask
 } from "../models/taskModel.js";
 
 export function getTasks(req, res) {
@@ -30,4 +31,12 @@ export function getTask(req, res) {
     }
 
     res.status(200).json(task);
+}
+export function createTaskController(req, res) {
+    const newTask = createTask(req.body);
+
+    res.status(201).json({
+        message: "Task created successfully",
+        task: newTask
+    });
 }
