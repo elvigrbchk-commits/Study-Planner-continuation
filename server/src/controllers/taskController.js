@@ -2,7 +2,8 @@ import {
     getAllTasks,
     getTaskById,
     createTask,
-    updateTask
+    updateTask,
+    deleteTask
 } from "../models/taskModel.js";
 
 export function getTasks(req, res) {
@@ -61,4 +62,23 @@ export function updateTaskController(req, res) {
         message: "Task updated successfully",
         task: updatedTask
     });
+}
+export function deleteTaskController(req, res) {
+    const id = Number(req.params.id);
+
+    if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({
+            message: "Invalid task ID"
+        });
+    }
+
+    const isDeleted = deleteTask(id);
+
+    if (!isDeleted) {
+        return res.status(404).json({
+            message: "Task not found"
+        });
+    }
+
+    res.status(204).send();
 }
