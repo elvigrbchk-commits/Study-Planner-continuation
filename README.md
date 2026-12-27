@@ -1,136 +1,59 @@
-# Study Planner
+# Study Planner — REST API
 
-## Project Description
+## Overview
 
-Study Planner is a web-based application designed to help students organize their academic workload, manage tasks and subjects, track deadlines, and monitor their study progress.
+Study Planner is a web application for managing academic tasks. The backend uses Node.js, Express 5, ES Modules and MVC architecture.
 
-This project is a continuation of the original Study Planner application. The updated version introduces a backend built with Node.js and Express.js, REST API integration, server-side task management, validation, and error handling.
+Task data is stored in an in-memory array. No database is required.
 
-## Team Members
+## Requirements
 
-Group: SE-2525
+- Node.js (tested with v24.12.0)
+- npm
 
-| Name | Responsibilities |
-|---|---|
-| Aruzhan Marat | Model, CRUD functions, subject filtering, frontend Fetch API integration, architecture diagram |
-| Elvira Grabchuk | Routes, controllers, validation |
-| Talshyn Otegen | Express setup, middleware, error handling, report preparation |
+## Installation
 
-## Application Pages
+```bash
+git clone https://github.com/elvigrbchk-commits/Study-Planner-continuation.git
+cd Study-Planner-continuation/server
+npm ci
+```
 
-- Dashboard
-- Subjects
-- Tasks
-- Calendar
-- Progress
-- About Us
-- Contact Us
+## Running the Server
 
-## Project Features
+Development mode:
 
-### Task Management
+```bash
+npm run dev
+```
 
-- Create, view, update, and delete academic tasks.
-- Assign subjects and deadlines.
-- Mark tasks as completed.
-- Search for tasks by ID.
-- Filter tasks by subject and completion status.
-- Confirm task deletion.
-- Display success and error messages.
+Production mode:
 
-### REST API Integration
+```bash
+npm start
+```
 
-- Communication between the frontend and backend using Fetch API.
-- Asynchronous requests using async/await.
-- JSON request and response processing.
-- Server-side CRUD operations.
-- Input validation and HTTP error handling.
+Default port: 3000.
 
-### Existing Frontend Features
+Frontend: http://localhost:3000/tasks.html
 
-- Dashboard and progress statistics.
-- Subject management.
-- Calendar and schedule planning.
-- Study goals and daily focus.
-- Book search using the Open Library API.
-- Responsive user interface.
-
-## Technologies Used
-
-### Frontend
-
-- HTML5
-- CSS3
-- JavaScript
-- Fetch API
-- DOM Manipulation
-- JSON
-- Async/await
-- Local Storage for selected frontend features
-
-### Backend
-
-- Node.js
-- Express.js
-- ES Modules
-- REST API
-- MVC Architecture
-- In-memory data storage
-- Middleware
-
-### Development Tools
-
-- Visual Studio Code
-- Git
-- GitHub
+API: http://localhost:3000/api/tasks
 
 ## Project Structure
 
 ```text
-Study-Planner-continuation/
-├── client/
-├── server/
-│   ├── src/
-│   │   ├── controllers/
-│   │   ├── middleware/
-│   │   ├── models/
-│   │   │   └── taskModel.js
-│   │   ├── routes/
-│   │   ├── app.js
-│   │   └── server.js
-│   ├── package.json
-│   └── package-lock.json
-├── .gitignore
+server/
+├── src/
+│   ├── controllers/
+│   ├── middleware/
+│   ├── models/
+│   ├── routes/
+│   ├── app.js
+│   └── server.js
+├── package.json
+├── package-lock.json
 └── README.md
 ```
-
-## Application Architecture
-
-The application follows the MVC architecture.
-
-- **Model:** manages the in-memory task array and CRUD functions.
-- **View:** displays application data using HTML, CSS, and JavaScript.
-- **Controller:** processes requests and returns HTTP responses.
-- **Router:** connects REST API endpoints to controller functions.
-- **Middleware:** handles request processing, validation, logging, and errors.
-
-Request flow:
-
-```text
-Client → Express Middleware → Router → Controller → Model
-Client ← HTTP Response ← Controller ← Model
-```
-
-## REST API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | /api/tasks | Retrieve all tasks |
-| GET | /api/tasks/:id | Retrieve a task by ID |
-| GET | /api/tasks?subject=Math | Filter tasks by subject |
-| POST | /api/tasks | Create a new task |
-| PUT | /api/tasks/:id | Update a task |
-| DELETE | /api/tasks/:id | Delete a task |
 
 ## Task Data Structure
 
@@ -144,99 +67,183 @@ Client ← HTTP Response ← Controller ← Model
 }
 ```
 
-## HTTP Status Codes
+The ID is generated automatically by the server.
 
-| Status Code | Description |
+## REST API Endpoints
+
+| Method | Endpoint | Request Body | Success | Errors |
+|---|---|---|---|---|
+| GET | /api/tasks | None | 200 | 500 |
+| GET | /api/tasks?subject=Math | None | 200 | 500 |
+| GET | /api/tasks/:id | None | 200 | 400, 404, 500 |
+| POST | /api/tasks | name, subject, date, completed | 201 | 400, 500 |
+| PUT | /api/tasks/:id | name, subject, date, completed | 200 | 400, 404, 500 |
+| DELETE | /api/tasks/:id | None | 204 | 400, 404, 500 |
+
+## Example Requests and Responses
+
+The following examples use curl in Bash. On Windows, use curl.exe with appropriate shell quoting.
+
+### GET — Retrieve All Tasks
+
+Request:
+
+```bash
+curl -i http://localhost:3000/api/tasks
+```
+
+Example response: 200 OK
+
+```json
+[
+  {
+    "id": 1,
+    "name": "Finish homework",
+    "subject": "Math",
+    "date": "2026-12-30",
+    "completed": false
+  }
+]
+```
+
+### GET — Retrieve Task by ID
+
+```bash
+curl -i http://localhost:3000/api/tasks/1
+```
+
+Example response: 200 OK
+
+```json
+{
+  "id": 1,
+  "name": "Finish homework",
+  "subject": "Math",
+  "date": "2026-12-30",
+  "completed": false
+}
+```
+
+### GET — Filter Tasks by Subject
+
+```bash
+curl -i "http://localhost:3000/api/tasks?subject=Math"
+```
+
+Response: 200 OK with an array of matching tasks.
+
+### POST — Create a Task
+
+```bash
+curl -i -X POST http://localhost:3000/api/tasks \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Learn JavaScript","subject":"Web Technologies","date":"2026-12-31","completed":false}'
+```
+
+Example response: 201 Created
+
+```json
+{
+  "id": 2,
+  "name": "Learn JavaScript",
+  "subject": "Web Technologies",
+  "date": "2026-12-31",
+  "completed": false
+}
+```
+
+### PUT — Update a Task
+
+```bash
+curl -i -X PUT http://localhost:3000/api/tasks/2 \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Learn JavaScript","subject":"Web Technologies","date":"2026-12-31","completed":true}'
+```
+
+Example response: 200 OK
+
+```json
+{
+  "id": 2,
+  "name": "Learn JavaScript",
+  "subject": "Web Technologies",
+  "date": "2026-12-31",
+  "completed": true
+}
+```
+
+### DELETE — Delete a Task
+
+```bash
+curl -i -X DELETE http://localhost:3000/api/tasks/2
+```
+
+Response: 204 No Content
+
+The response body is empty.
+
+## Validation
+
+- Task IDs must be valid positive integers.
+- Name and subject must be nonempty strings.
+- Date must use the YYYY-MM-DD format.
+- Completed must be a boolean.
+- Invalid requests return HTTP 400.
+- Requests for nonexistent tasks return HTTP 404.
+
+## Error Handling
+
+| Status | Description |
 |---|---|
-| 200 | OK |
-| 201 | Created |
-| 204 | No Content |
 | 400 | Bad Request |
 | 404 | Not Found |
 | 500 | Internal Server Error |
 
+Example unknown route request:
+
+```bash
+curl -i http://localhost:3000/api/unknown
+```
+
+Response: 404 Not Found
+
+```json
+{
+  "message": "Route not found"
+}
+```
+
+Example internal server error response:
+
+```json
+{
+  "message": "Internal server error"
+}
+```
+
+## Middleware
+
+- JSON parsing middleware.
+- Request logger that records method, URL, status code and response time.
+- Task input validation middleware.
+- Task ID validation middleware.
+- JSON 404 handler.
+- Centralized error handler.
+
+## Architecture
+
+Client → Middleware → Router → Controller → Model → In-memory Array
+
+The controller returns an HTTP response to the client. The frontend communicates with the REST API using fetch and async/await.
+
 ## Data Storage
 
-Task data is stored in an in-memory array on the server.
+Task data remains available while the server is running. Restarting the server resets the in-memory data.
 
-Tasks remain available when the browser page is refreshed while the server is running. Restarting the server resets the task data.
+## Team
 
-No external database is required.
+Group: SE-2525
 
-## External API — Open Library
-
-Endpoint:
-
-https://openlibrary.org/search.json
-
-The Open Library API allows students to search for books by topic. Search results are retrieved asynchronously and displayed dynamically in the interface.
-
-No API key is required.
-
-## How to Run
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/elvigrbchk-commits/Study-Planner-continuation.git
-```
-
-### 2. Navigate to the server directory
-
-```bash
-cd Study-Planner-continuation/server
-```
-
-### 3. Install dependencies
-
-```bash
-npm install
-```
-
-### 4. Start the development server
-
-```bash
-npm run dev
-```
-
-Alternatively, start the server without watch mode:
-
-```bash
-npm start
-```
-
-### 5. Open the application
-
-Frontend:
-
-http://localhost:3000/tasks.html
-
-REST API:
-
-http://localhost:3000/api/tasks
-
-The frontend is served directly by Express. Live Server is not required.
-
-## Testing
-
-The application can be tested through the frontend or by sending HTTP requests to the REST API.
-
-Main test cases:
-
-- Retrieve existing tasks.
-- Create a new task.
-- Retrieve a task by ID.
-- Update task information.
-- Mark a task as completed.
-- Filter tasks by subject.
-- Delete a task.
-- Submit invalid input.
-- Request a nonexistent task.
-
-## GitHub Repository
-
-https://github.com/elvigrbchk-commits/Study-Planner-continuation
-
-## Purpose
-
-The purpose of Study Planner is to help students manage their academic responsibilities while demonstrating practical implementation of REST APIs, MVC architecture, server-side CRUD operations, middleware, and frontend-backend communication.
+- Aruzhan Marat — Model, CRUD, frontend integration, architecture diagram and README.
+- Elvira Grabchuk — Routes, controllers and validation.
+- Talshyn Otegen — Express configuration, middleware, error handling and report.
