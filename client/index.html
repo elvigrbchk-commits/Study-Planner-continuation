@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Dashboard</title>
+        <link rel="stylesheet" href="styles.css?v=4">
+        <link rel="icon" type="image/x-icon" href="./images/favicon SP.ico">
+        <link rel="stylesheet" href="site-layout.css">
+    </head>
+    <body>
+        <header class="site-header">
+            <a href="index.html" class="logo-link" aria-label="Go to Dashboard">
+                <img src="images/logo pink.png" alt="Study Planner" class="logoHat">
+            </a> 
+            <nav class="menu">
+                <a href="index.html" class="active" aria-current="page">Dashboard</a>
+                <a href="subjects.html">Subjects</a>
+                <a href="tasks.html" >Tasks</a>
+                <a href="Calendar.html" >Calendar</a>
+                <a href="progress.html" >Progress</a>
+            </nav>
+        </header>
+
+  <main class="dashboard">
+
+        <div class="dashboard-header">
+    <h1>Dashboard</h1>
+
+    <details class="add-task">
+        <summary>+ Add task</summary>
+
+        <form class="task-form">
+           
+            <label>
+                Subject
+                <select id="dashboard-subject">
+                    <option value="">Choose subject</option>
+                </select>
+            </label>
+
+            <label>
+                Task
+                <input type="text" placeholder="Enter task">
+            </label>
+
+            <label>
+                Date
+                <input type="date">
+            </label>
+
+            <button type="submit">Add</button>
+        </form>
+    </details>
+</div>
+
+        <section class="dashboard-cards">
+
+            <div class="card">
+                <h2>TODAY'S TASKS</h2>
+
+                <div class="task-list">
+                    <label>
+                        <input type="checkbox">
+                        Read Chapter 3
+                    </label>
+
+                    <label>
+                        <input type="checkbox">
+                        Finance Homework
+                    </label>
+
+                    <label>
+                        <input type="checkbox">
+                        Finish Wireframe
+                    </label>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>UPCOMING DEADLINES</h2>
+
+                <div class="deadline-list">
+                    <p>Web Assignment <span>Sep 22</span></p>
+                    <p>OS Quiz <span>Sep 24</span></p>
+                    <p>Finance Exam <span>Sep 28</span></p>
+                </div>
+            </div>
+
+        </section>
+        
+        <section class="dashboard-statistics">
+            
+            <button class="stat-card" data-type="total">
+                <span>Total</span>
+                <strong id="total-count">0</strong>
+            </button>
+            
+            <button class="stat-card" data-type="completed">
+                <span>Completed</span>
+                <strong id="completed-count">0</strong>
+            </button>
+            
+            <button class="stat-card" data-type="pending">
+                <span>Pending</span>
+                <strong id="pending-count">0</strong>
+            </button>
+            
+            <button class="stat-card" data-type="overdue">
+                <span>Overdue</span>
+                <strong id="overdue-count">0</strong>
+            </button>
+        
+        </section>
+
+<section class="statistics-details" hidden>
+    <h2 id="statistics-title">Tasks</h2>
+    <div id="statistics-list"></div>
+</section>
+
+
+        <section class="progress">
+            <p>Overall Progress</p>
+            <div class="progress-bar">
+                <div class="progress-value"></div>
+            </div>
+        </section>
+
+    </main>
+
+         <footer class="footer">
+        <p>&copy; 2026 STUDY PLANNER</p>
+        <div class="footer-links"> 
+            <a href="contact.html" class="footer-link">Contact us</a>
+            <a href="about.html" class="footer-link">About us</a>
+        </div>
+    </footer>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="dashboard.js"></script>
+    </body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tasks</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="tasks.css">
+    <link rel="stylesheet" href="site-layout.css">
+
+    <link rel="icon" href="./images/favicon SP.ico">
+</head>
+<body>
+    <header class="site-header">
+        <a href="index.html" class="logo-link" aria-label="Go to Dashboard">
+            <img src="images/logo pink.png" alt="Study Planner" class="logoHat">
+        </a> 
+        <nav class="menu">
+            <a href="index.html">Dashboard</a>
+            <a href="subjects.html">Subjects</a>
+            <a href="tasks.html" class="active" aria-current="page">Tasks</a>
+            <a href="Calendar.html">Calendar</a>
+            <a href="progress.html">Progress</a>
+        </nav>
+    </header>
+
+    <main class="tasks-page">
+        <section class="tasks-intro">
+            <h1>My Tasks</h1>
+            <p>Keep going! Small steps make big progress.</p>
+        </section>
+
+        <section class="tasks-summary">
+            <div class="summary-card">
+                <h2>Today's Tasks</h2>
+                <p class="summary-number" id="today-count">0</p>
+                <p>Tasks to focus on</p>
+            </div>
+            <div class="summary-card">
+                <h2>Upcoming Deadlines</h2>
+                <p class="summary-number" id="upcoming-count">0</p>
+                <p>Assignments due this week</p>
+            </div>
+            <div class="summary-card">
+                <h2>Overall Progress</h2>
+                <p class="summary-number" id="progress-percent">0%</p>
+                <p>Completed tasks</p>
+            </div>
+        </section>
+
+        <div class="tasks-layout">
+            <div class="tasks-left">
+                <section class="subjects-section">
+                    <h2>My Subjects</h2>
+                    <div class="subject-cards">
+                        <article class="subject-card">
+                            <h3>Operating Systems</h3>
+                            <p>Linux commands and shell scripts.</p>
+                        </article>
+                        <article class="subject-card">
+                            <h3>WEB Technologies 1</h3>
+                            <p>HTML, CSS and responsive layouts.</p>
+                        </article>
+                        <article class="subject-card">
+                            <h3>Software Design Patterns</h3>
+                            <p>Reusable solutions for software design.</p>
+                        </article>
+                    </div>
+                </section>
+
+               
+<section class="upcoming-section">
+    <h2>Upcoming Tasks</h2>
+
+    <div class="task-controls">
+        <button class="pink-button"
+                id="show-task-form"
+                type="button">
+            + Add Task
+        </button>
+
+        <select id="task-filter" aria-label="Filter tasks">
+            <option value="all">All Tasks</option>
+            <option value="pending">Pending</option>
+            <option value="completed">Completed</option>
+        </select>
+          <select id="subject-filter" aria-label="Filter by subject">
+        <option value="all">All Subjects</option>
+    </select>
+    </div>
+
+    <form id="add-task-form" class="task-form" novalidate hidden>
+        <h3>Add New Task</h3>
+
+        <label for="new-task-title">Task Name</label>
+        <input type="text" id="new-task-title">
+        <small class="field-error" id="task-title-error"></small>
+
+        <label for="new-task-subject">Subject</label>
+        <select id="new-task-subject">
+            <option value="">Choose subject</option>
+            <option value="Operating Systems">Operating Systems</option>
+            <option value="WEB Technologies 1">WEB Technologies 1</option>
+            <option value="Software Design Patterns">Software Design Patterns</option>
+        </select>
+        <small class="field-error" id="task-subject-error"></small>
+
+        <label for="new-task-date">Deadline</label>
+        <input type="date" id="new-task-date">
+        <small class="field-error" id="task-date-error"></small>
+
+        <button type="submit" class="pink-button">
+            Save Task
+        </button>
+    </form>
+
+    <p id="task-feedback"
+   class="alert alert-light"
+   role="status"
+   aria-live="polite"
+   style="display: none;"></p>
+
+    <div id="tasks-list"></div>
+</section>
+
+</div>
+
+<aside class="tasks-sidebar">
+    <section class="goals-card">
+        <h2>Study Goals</h2>
+    
+    <p id="goal-error"></p>
+
+    <div id="custom-goals"></div>
+    <div class="add-goal">
+        <input type="text" id="new-goal" placeholder="Enter a new goal">
+        <button type="button" id="add-goal-btn">+ Add Goal</button>
+    </div>
+    </section>
+
+    <section class="focus-card">
+        <h2>Today's Focus</h2>
+        <label for="daily-focus">My main study goal</label>
+
+        <textarea id="daily-focus" rows="5"
+            placeholder="What would you like to finish today?"></textarea>
+
+        <p>Your note is saved automatically.</p>
+    </section>
+</aside>
+
+</div>
+
+<section class="study-resources">
+    <h2>Study Resources 📚</h2>
+    <p>Find books to help you study your subjects.</p>
+
+    <p class="book-search-hint">
+    Search by subject, topic, or author. Try:
+</p>
+
+<div class="book-suggestions">
+    <button type="button" class="book-suggestion" data-topic="JavaScript">JavaScript</button>
+    <button type="button" class="book-suggestion" data-topic="Finance">Finance</button>
+    <button type="button" class="book-suggestion" data-topic="Linux">Linux</button>
+    <button type="button" class="book-suggestion" data-topic="Web Design">Web Design</button>
+    <button type="button" class="book-suggestion" data-topic="Mathematics">Mathematics</button>
+</div>
+
+    <form id="book-search-form">
+        <input
+            type="text"
+            id="book-search-input"
+            placeholder="Enter a topic, for example JavaScript"
+            required
+        >
+        <button type="submit" id="book-search-button">
+            Search Books
+        </button>
+    </form>
+
+    <p id="book-search-status" role="status" aria-live="polite"></p>
+
+    <div id="book-results"></div>
+</section>
+</main>
+
+<footer class="footer">
+    <p>&copy; 2026 STUDY PLANNER</p>
+
+    <div class="footer-links">
+        <a href="contact.html" class="footer-link">Contact us</a>
+        <a href="about.html" class="footer-link">About us</a>
+    </div>
+</footer>
+
+
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="tasks.js"></script>
+</body>
+</html>
