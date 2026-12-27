@@ -1,780 +1,754 @@
-let subjects = [];
+"use strict"
+const API_URL = "/api/tasks"
 
-class Task {
-    constructor(name, subject, date, completed) {
-        this.name = name;
-        this.subject = subject;
-        this.date = date;
-        this.completed = completed;
+async function apiRequest(path = "", method = "GET", data) {
+    const options = { method, cache: "no-store" }
+    if (data !== undefined) {
+        options.headers = { "Content-Type": "application/json" }
+        options.body = JSON.stringify(data)
     }
 
-    markCompleted() {
-        this.completed = true;
+    let response
+    try {
+        response = await fetch(API_URL + path, options)
+    } catch {
+        throw new Error("Cannot reach the task server. Check your connection and try again.")
     }
 
-    updateTask(name, subject, date) {
-        this.name = name;
-        this.subject = subject;
-        this.date = date;
+   
+    if (response.status === 204) return null
+
+    const body = await response.json().catch(() => null)
+    if (!response.ok) {
+        const message = body?.message || body?.error?.message || body?.error
+        const error = new Error(response.status + " — " +
+            (typeof message === "string" ? message : response.statusText || "Request failed"))
+        error.status = response.status
+        throw error
+    }
+
+    return body
+}
+
+function isTask(task) {
+    return task && Number.isInteger(task.id) &&
+        typeof task.name === "string" && typeof task.subject === "string" &&
+        typeof task.date === "string" && typeof task.completed === "boolean"
+}
+
+async function getTasks(subject = "") {
+    const query = subject ? "?subject=" + encodeURIComponent(subject) : ""
+    const body = await apiRequest(query)
+    const list = body?.tasks ?? body?.data ?? body
+    if (!Array.isArray(list) || !list.every(isTask)) {
+        throw new Error("Expected a task list from /api/tasks. Open this page through Express.")
+    }
+    return list
+}
+
+async function getTaskById(id) {
+    const body = await apiRequest("/" + encodeURIComponent(id))
+    const task = body?.task ?? body?.data ?? body
+    if (!isTask(task) || task.id !== Number(id)) {
+        throw new Error("The server returned an unexpected task.")
+    }
+    return task
+}
+
+function createTask({ name, subject, date }) {
+    return apiRequest("", "POST", { name, subject, date, completed: false })
+}
+
+
+function updateTask(id, { name, subject, date, completed }) {
+    return apiRequest("/" + id, "PUT", { name, subject, date, completed })
+}
+
+function deleteTask(id) {
+    return apiRequest("/" + id, "DELETE")
+}
+
+
+function onPageOpen(load) {
+    load()
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) load()
+    })
+}
+
+
+const defaultSubjects = [
+    { name: "Operating Systems", description: "Linux commands and shell scripts." },
+    { name: "Web Technologies", description: "HTML, CSS and responsive web design." },
+    { name: "Finance", description: "Financial statements and analysis." },
+    { name: "Analytical Methods", description: "Probability and analytical methods." }
+]
+
+function readArray(key, fallback = []) {
+    try {
+        const saved = JSON.parse(localStorage.getItem(key))
+        return Array.isArray(saved) ? saved : fallback
+    } catch {
+        return fallback
     }
 }
 
-let tasks = [
-    {
-        name: "Complete Linux assignment",
-        subject: "Operating Systems",
-        date: "2026-11-10",
-        completed: false
-    },
-    {
-        name: "Create the Tasks page",
-        subject: "WEB Technologies 1",
-        date: "2026-11-12",
-        completed: true
-    },
-    {
-        name: "Review the Bridge pattern",
-        subject: "Software Design Patterns",
-        date: "2026-11-15",
-        completed: false
-    }
-];
+function getSubjects(tasks = []) {
+    const subjects = readArray("subjects", defaultSubjects)
+        .filter(item => typeof item?.name === "string" && item.name.trim())
+        .map(item => ({ name: item.name, description: item.description || "" }))
 
-function loadTasks() {
-    let saved = localStorage.getItem("studyPlannerTasks");
-
-    if (saved !== null) {
-        try {
-            let data = JSON.parse(saved);
-
-            if (Array.isArray(data)) {
-                let loadedTasks = [];
-
-                for (let i = 0; i < data.length; i++) {
-                    let item = data[i];
-
-                    if (
-                        item !== null &&
-                        typeof item.name === "string" &&
-                        typeof item.subject === "string" &&
-                        typeof item.date === "string" &&
-                        typeof item.completed === "boolean"
-                    ) {
-                        let task = new Task(
-                            item.name,
-                            item.subject,
-                            item.date,
-                            item.completed
-                        );
-
-                        loadedTasks.push(task);
-                    }
-                }
-
-                tasks = loadedTasks;
-            }
-        } catch (error) {
-            alert("Saved tasks could not be loaded.");
+     
+    for (const task of tasks) {
+        if (!subjects.some(subject => subject.name === task.subject)) {
+            subjects.push({ name: task.subject, description: "" })
         }
     }
+    return subjects
 }
 
-function saveTasks() {
-    localStorage.setItem("studyPlannerTasks", JSON.stringify(tasks));
+const form = document.getElementById("add-task-form")
+const toggleForm = document.getElementById("show-task-form")
+const saveButton = form.querySelector('button[type="submit"]')
+const titleInput = document.getElementById("new-task-title")
+const subjectInput = document.getElementById("new-task-subject")
+const dateInput = document.getElementById("new-task-date")
+const statusFilter = document.getElementById("task-filter")
+const subjectFilter = document.getElementById("subject-filter")
+const list = document.getElementById("tasks-list")
+const feedback = document.getElementById("task-feedback")
+
+let tasks = []         
+let visibleTasks = []   
+let editingTask = null
+let busy = false
+let messageTimer
+let requestedSubject = new URLSearchParams(location.search).get("subject")
+
+
+function showMessage(text, isError = false) {
+    clearTimeout(messageTimer)
+    feedback.textContent = text
+    feedback.style.display = text ? "block" : "none"
+    feedback.style.color = isError ? "#a51d3d" : "#864359"
+    feedback.setAttribute("role", isError ? "alert" : "status")
+    if (text && !isError) {
+        messageTimer = setTimeout(() => { feedback.style.display = "none" }, 3500)
+    }
+}
+
+function setBusy(value) {
+    busy = value
+    list.setAttribute("aria-busy", String(value))
+    for (const control of document.querySelectorAll(
+        ".task-controls button, .task-controls select, .task-controls input, #add-task-form input, " +
+        "#add-task-form select, #add-task-form button, #tasks-list input, #tasks-list button"
+    )) {
+        const isFilter = control === subjectFilter || control === statusFilter
+        control.disabled = value || (isFilter && !form.hidden)
+    }
+}
+
+
+async function runAction(action, refreshMissing = false) {
+    if (busy) return
+    setBusy(true)
+    showMessage("")
+    try {
+        await action()
+    } catch (error) {
+        if (error.status === 404 && refreshMissing) {
+            if (editingTask) closeForm()
+            await loadTasks().catch(() => showTasks())
+        }
+        showMessage(error.message, true)
+    } finally {
+        setBusy(false)
+    }
 }
 
 function loadSubjects() {
-    let saved = localStorage.getItem("subjects");
+    const subjects = getSubjects(tasks)
+    const selected = subjectFilter.value
+    const current = subjectInput.value
+    subjectFilter.replaceChildren(new Option("All Subjects", "all"))
+    subjectInput.replaceChildren(new Option("Choose subject", ""))
 
-    let subjectList = [
-        { name: "Operating Systems", description: "Linux commands and shell scripts." },
-        { name: "Web Technologies", description: "HTML, CSS and responsive web design." },
-        { name: "Finance", description: "Financial statements and analysis." },
-        { name: "Analytical Methods", description: "Probability and analytical methods." }
-    ];
-
-    if (saved !== null) {
-        try {
-            let data = JSON.parse(saved);
-
-            if (Array.isArray(data)) {
-                let validSubjects = [];
-
-                for (let i = 0; i < data.length; i++) {
-                    if (
-                        data[i] !== null &&
-                        typeof data[i].name === "string"
-                    ) {
-                        validSubjects.push(data[i]);
-                    }
-                }
-
-                subjectList = validSubjects;
-            }
-        } catch (error) {
-            subjectList = [
-                { name: "Operating Systems", description: "Linux commands and shell scripts." },
-                { name: "Web Technologies", description: "HTML, CSS and responsive web design." },
-                { name: "Finance", description: "Financial statements and analysis." },
-                { name: "Analytical Methods", description: "Probability and analytical methods." }
-            ];
-        }
+    for (const subject of subjects) {
+        subjectInput.add(new Option(subject.name, subject.name))
+        subjectFilter.add(new Option(subject.name, subject.name))
     }
+    subjectInput.add(new Option("+ New subject", "__new__"))
+    if (subjects.some(s => s.name === selected)) subjectFilter.value = selected
+    if (subjects.some(s => s.name === current)) subjectInput.value = current
+    showSubjectCards(subjects)
+}
 
-    subjects = [];
+async function loadTasks() {
+    tasks = await getTasks()
+    loadSubjects()
+    updateSummary()
 
-    for (let i = 0; i < subjectList.length; i++) {
-        if (!subjects.includes(subjectList[i].name)) {
-            subjects.push(subjectList[i].name);
-        }
+    visibleTasks = subjectFilter.value === "all"
+        ? tasks : tasks.filter(task => task.subject === subjectFilter.value)
+    showTasks()
+}
+
+async function filterBySubject() {
+    const subject = subjectFilter.value
+    if (subject === "all") return loadTasks()
+
+    try {
+        visibleTasks = await getTasks(subject)
+        showTasks()
+    } catch (error) {
+        subjectFilter.value = "all"
+        visibleTasks = tasks
+        showTasks()
+        throw error
     }
+}
 
-    for (let i = 0; i < tasks.length; i++) {
-        if (!subjects.includes(tasks[i].subject)) {
-            subjects.push(tasks[i].subject);
-        }
+async function refreshAfterChange(message) {
+    try {
+        await loadTasks()
+        showMessage(message)
+    } catch (error) {
+        list.textContent = ""
+        showMessage(message + " Reload the page to refresh the list. " + error.message, true)
     }
-
-    let select = document.getElementById("new-task-subject");
-    select.innerHTML = '<option value="">Choose subject</option>';
-
-    for (let i = 0; i < subjects.length; i++) {
-        let option = document.createElement("option");
-        option.value = subjects[i];
-        option.textContent = subjects[i];
-        select.appendChild(option);
-    }
-
-    updateSubjectFilter();
 }
 
 function calculateProgress() {
-    if (tasks.length === 0) {
-        return 0;
-    }
-
-    let completed = 0;
-
-    for (let i = 0; i < tasks.length; i++) {
-        if (tasks[i].completed === true) {
-            completed++;
-        }
-    }
-
-    return Math.round(completed / tasks.length * 100);
+    const completed = tasks.filter(task => task.completed).length
+    return tasks.length ? Math.round(completed / tasks.length * 100) : 0
 }
 
 function updateSummary() {
-    let today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const nextWeek = new Date(today)
+    nextWeek.setDate(today.getDate() + 7)
 
-    let year = today.getFullYear();
-    let month = String(today.getMonth() + 1).padStart(2, "0");
-    let day = String(today.getDate()).padStart(2, "0");
-
-    let todayText = year + "-" + month + "-" + day;
-
-    let nextWeek = new Date(today);
-    nextWeek.setDate(nextWeek.getDate() + 7);
-
-    let todayCount = 0;
-    let upcomingCount = 0;
-
-    for (let i = 0; i < tasks.length; i++) {
-        if (tasks[i].completed === false) {
-            if (tasks[i].date === todayText) {
-                todayCount++;
-            }
-
-            let dueDate = new Date(tasks[i].date + "T00:00:00");
-
-            if (dueDate >= today && dueDate <= nextWeek) {
-                upcomingCount++;
-            }
-        }
+    let todayCount = 0
+    let upcomingCount = 0
+    for (const task of tasks) {
+        if (task.completed) continue
+        const dueDate = new Date(task.date + "T00:00:00")
+        if (dueDate.getTime() === today.getTime()) todayCount++
+        if (dueDate >= today && dueDate <= nextWeek) upcomingCount++
     }
-
-    document.getElementById("today-count").textContent = todayCount;
-    document.getElementById("upcoming-count").textContent = upcomingCount;
-    document.getElementById("progress-percent").textContent =
-        calculateProgress() + "%";
+    document.getElementById("today-count").textContent = todayCount
+    document.getElementById("upcoming-count").textContent = upcomingCount
+    document.getElementById("progress-percent").textContent = calculateProgress() + "%"
 }
 
-function showSubjectCards() {
-    let container = document.querySelector(".subject-cards");
-    container.innerHTML = "";
-
-    let saved = localStorage.getItem("subjects");
-
-    let subjectList = [
-        { name: "Operating Systems", description: "Linux commands and shell scripts." },
-        { name: "Web Technologies", description: "HTML, CSS and responsive web design." },
-        { name: "Finance", description: "Financial statements and analysis." },
-        { name: "Analytical Methods", description: "Probability and analytical methods." }
-    ];
-
-    if (saved !== null) {
-        let data = JSON.parse(saved);
-
-        if (Array.isArray(data)) {
-            subjectList = data;
-        }
-    }
-
-    for (let i = 0; i < subjectList.length; i++) {
-        let subject = subjectList[i];
-
-        let card = document.createElement("article");
-        card.className = "subject-card";
-
-        let title = document.createElement("h3");
-        title.textContent = subject.name;
-
-        let description = document.createElement("p");
-        description.textContent = subject.description || "";
-
-        let total = 0;
-
-        for (let j = 0; j < tasks.length; j++) {
-            if (tasks[j].subject === subject.name) {
-                total++;
-            }
-        }
-
-        let count = document.createElement("p");
-        count.textContent = total + " Tasks";
-
-        card.appendChild(title);
-        card.appendChild(description);
-        card.appendChild(count);
-
-        container.appendChild(card);
+function showSubjectCards(subjects) {
+    const container = document.querySelector(".subject-cards")
+    container.replaceChildren()
+    for (const subject of subjects) {
+        const card = document.createElement("article")
+        card.className = "subject-card"
+        const title = document.createElement("h3")
+        title.textContent = subject.name
+        const description = document.createElement("p")
+        description.textContent = subject.description
+        const total = tasks.filter(task => task.subject === subject.name).length
+        const count = document.createElement("p")
+        count.textContent = total === 1 ? "1 Task" : total + " Tasks"
+        card.append(title, description, count)
+        container.appendChild(card)
     }
 }
+
 function showTasks() {
-    let list = document.getElementById("tasks-list");
-    let filter = document.getElementById("task-filter").value;
-    let subjectFilter = document.getElementById("subject-filter").value;
+    list.replaceChildren()
+    for (const task of visibleTasks) {
+        if (statusFilter.value === "completed" && !task.completed) continue
+        if (statusFilter.value === "pending" && task.completed) continue
 
-    list.innerHTML = "";
+        const item = document.createElement("article")
+        item.className = "task-item"
+        const checkbox = document.createElement("input")
+        checkbox.type = "checkbox"
+        checkbox.checked = task.completed
+        checkbox.setAttribute("aria-label", "Complete " + task.name)
+        checkbox.addEventListener("change", () => {
+            const checked = checkbox.checked
+            checkbox.checked = task.completed
+            runAction(async () => {
+                const current = await getTaskById(task.id)
+                await updateTask(task.id, { ...current, completed: checked })
+                await refreshAfterChange(checked ? "Task completed." : "Task reopened.")
+            }, true)
+        })
 
-    let visible = 0;
+        const info = document.createElement("div")
+        info.className = "task-info"
+        const title = document.createElement("h3")
+        title.textContent = task.name
+        const subject = document.createElement("p")
+        subject.textContent = task.subject
+        const date = document.createElement("span")
+        date.textContent = "#" + task.id + " · Due: " + task.date
+        info.append(title, subject, date)
 
-    for (let i = 0; i < tasks.length; i++) {
-        let task = tasks[i];
+        const editButton = document.createElement("button")
+        editButton.className = "edit-task"
+        editButton.textContent = "Edit"
+        editButton.type = "button"
+        editButton.addEventListener("click", () => runAction(async () => {
+            const current = await getTaskById(task.id)
+            openForm(current)
+        }, true))
 
-        if (filter === "completed" && task.completed === false) {
-            continue;
-        }
+        const deleteButton = document.createElement("button")
+        deleteButton.className = "delete-task"
+        deleteButton.textContent = "Delete"
+        deleteButton.type = "button"
+        deleteButton.addEventListener("click", () => {
+            if (!confirm('Delete "' + task.name + '"?')) return
+            runAction(async () => {
+                await deleteTask(task.id)
+                await refreshAfterChange("Task deleted.")
+            }, true)
+        })
 
-        if (filter === "pending" && task.completed === true) {
-            continue;
-        }
-
-        if (subjectFilter !== "all" && task.subject !== subjectFilter) {
-            continue;
-        }
-
-        visible++;
-
-        let item = document.createElement("article");
-        item.className = "task-item";
-
-        let checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = task.completed;
-        checkbox.setAttribute("aria-label", "Complete " + task.name);
-
-        checkbox.addEventListener("change", function() {
-            if (checkbox.checked === true) {
-                tasks[i].markCompleted();
-            } else {
-                tasks[i].completed = false;
-            }
-
-            saveTasks();
-            showTasks();
-        });
-
-        let info = document.createElement("div");
-        info.className = "task-info";
-
-        let title = document.createElement("h3");
-        title.textContent = task.name;
-
-        if (task.completed === true) {
-            title.style.textDecoration = "line-through";
-            title.style.color = "#8c777b";
-        }
-
-        let subject = document.createElement("p");
-        subject.textContent = task.subject;
-
-        let date = document.createElement("span");
-        date.textContent = "Due: " + task.date;
-
-        info.appendChild(title);
-        info.appendChild(subject);
-        info.appendChild(date);
-
-        let deleteButton = document.createElement("button");
-        let editButton = document.createElement("button");
-
-        editButton.className = "edit-task";
-        editButton.textContent = "Edit";
-        editButton.type = "button";
-
-        editButton.addEventListener("click", function() {
-            let newName = prompt("Edit task name:", tasks[i].name);
-
-            if (newName === null) {
-                return;
-            }
-
-            newName = newName.trim();
-
-            if (newName.length < 3) {
-                alert("Task name must have at least 3 characters.");
-                return;
-            }
-
-            let newSubject = prompt("Edit subject:", tasks[i].subject);
-
-            if (newSubject === null) {
-                return;
-            }
-
-            newSubject = newSubject.trim();
-
-            if (newSubject === "") {
-                alert("Subject cannot be empty.");
-                return;
-            }
-
-            let newDate = prompt("Edit deadline (YYYY-MM-DD):", tasks[i].date);
-
-            if (newDate === null) {
-                return;
-            }
-
-            let selectedDate = new Date(newDate + "T00:00:00");
-            let today = new Date();
-            today.setHours(0, 0, 0, 0);
-
-            if (
-                newDate === "" ||
-                isNaN(selectedDate.getTime()) ||
-                selectedDate < today
-            ) {
-                alert("Enter a valid deadline that is not in the past.");
-                return;
-            }
-
-            tasks[i].updateTask(newName, newSubject, newDate);
-
-            if (!subjects.includes(newSubject)) {
-                subjects.push(newSubject);
-                updateSubjectFilter();
-            }
-
-            saveTasks();
-            showTasks();
-        });
-
-        deleteButton.className = "delete-task";
-        deleteButton.textContent = "Delete";
-        deleteButton.type = "button";
-
-        deleteButton.addEventListener("click", function() {
-            let answer = confirm("Are you sure you want to delete this task?");
-
-            if (answer === true) {
-                tasks.splice(i, 1);
-                saveTasks();
-                showTasks();
-            }
-        });
-
-        item.appendChild(checkbox);
-        item.appendChild(info);
-        item.appendChild(editButton);
-        item.appendChild(deleteButton);
-
-        list.appendChild(item);
+        item.append(checkbox, info, editButton, deleteButton)
+        list.appendChild(item)
     }
 
-    if (visible === 0) {
-        let message = document.createElement("p");
-        message.className = "empty-tasks";
-        message.textContent = "No tasks found 💗";
-        list.appendChild(message);
+    if (!list.children.length) {
+        const message = document.createElement("p")
+        message.className = "empty-tasks"
+        message.textContent = "No tasks found 💗"
+        list.appendChild(message)
     }
-
-    updateSummary();
-    showSubjectCards();
 }
 
-function validateTask() {
-    let name = document.getElementById("new-task-title").value.trim();
-    let subject = document.getElementById("new-task-subject").value;
-    let date = document.getElementById("new-task-date").value;
 
-    document.getElementById("task-title-error").textContent = "";
-    document.getElementById("task-subject-error").textContent = "";
-    document.getElementById("task-date-error").textContent = "";
+toggleForm.setAttribute("aria-controls", form.id)
+toggleForm.setAttribute("aria-expanded", "false")
+const newSubject = document.createElement("input")
+newSubject.type = "text"
+newSubject.placeholder = "Subject name"
+newSubject.setAttribute("aria-label", "New subject name")
+newSubject.hidden = true
+subjectInput.after(newSubject)
+subjectInput.addEventListener("change", () => {
+    newSubject.hidden = subjectInput.value !== "__new__"
+    if (!newSubject.hidden) newSubject.focus()
+})
 
-    let valid = true;
+function clearFormErrors() {
+    for (const field of form.querySelectorAll(".field-error")) field.textContent = ""
+}
 
+function openForm(task = null) {
+    editingTask = task
+    clearFormErrors()
+    showMessage("")
+    form.reset()
+    form.querySelector("h3").textContent = task ? "Edit Task #" + task.id : "Add New Task"
+    saveButton.textContent = task ? "Save Changes" : "Save Task"
+    toggleForm.textContent = "Cancel"
+    toggleForm.setAttribute("aria-expanded", "true")
+    newSubject.hidden = true
+    newSubject.value = ""
+    if (task) {
+        titleInput.value = task.name
+        dateInput.value = task.date
+        if (![...subjectInput.options].some(option => option.value === task.subject)) {
+            subjectInput.add(new Option(task.subject, task.subject))
+        }
+        subjectInput.value = task.subject
+    }
+
+    lookup.hidden = true
+    form.appendChild(feedback)
+    form.hidden = false
+    list.inert = true
+    subjectFilter.disabled = true
+    statusFilter.disabled = true
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        form.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1 }], 180)
+    }
+    requestAnimationFrame(() => titleInput.focus())
+}
+
+function closeForm() {
+    form.hidden = true
+    form.after(feedback)
+    lookup.hidden = false
+    form.reset()
+    list.inert = false
+    subjectFilter.disabled = false
+    statusFilter.disabled = false
+    editingTask = null
+    toggleForm.textContent = "+ Add Task"
+    toggleForm.setAttribute("aria-expanded", "false")
+    showMessage("")
+}
+
+toggleForm.addEventListener("click", () => {
+    if (form.hidden) openForm()
+    else closeForm()
+})
+
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !form.hidden && !busy) {
+        closeForm()
+        toggleForm.focus()
+    }
+})
+
+function validateTask(name, subject, date) {
+    clearFormErrors()
+    let valid = true
     if (name.length < 3) {
-        document.getElementById("task-title-error").textContent =
-            "Enter at least 3 characters.";
-        valid = false;
+        document.getElementById("task-title-error").textContent = "Enter at least 3 characters."
+        valid = false
+    }
+    if (!subject) {
+        document.getElementById("task-subject-error").textContent = "Please choose a subject."
+        valid = false
     }
 
-    if (subject === "") {
-        document.getElementById("task-subject-error").textContent =
-            "Please choose a subject.";
-        valid = false;
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const dateError = document.getElementById("task-date-error")
+    if (!date) {
+        dateError.textContent = "Please choose a deadline."
+        valid = false
+    } else if (date !== editingTask?.date && new Date(date + "T00:00:00") < today) {
+        dateError.textContent = "Deadline cannot be in the past."
+        valid = false
     }
+    return valid
+}
 
-    if (date === "") {
-        document.getElementById("task-date-error").textContent =
-            "Please choose a deadline.";
-        valid = false;
-    } else {
-        let today = new Date();
-        today.setHours(0, 0, 0, 0);
+form.addEventListener("submit", event => {
+    event.preventDefault()
+    const name = titleInput.value.trim()
+    const subject = newSubject.hidden ? subjectInput.value : newSubject.value.trim()
+    const date = dateInput.value
+    if (!validateTask(name, subject, date)) return
 
-        let selectedDate = new Date(date + "T00:00:00");
-
-        if (selectedDate < today) {
-            document.getElementById("task-date-error").textContent =
-                "Deadline cannot be in the past.";
-            valid = false;
+    runAction(async () => {
+        const editing = editingTask !== null
+        if (editing) {
+            const completed = editingTask.completed
+            await updateTask(editingTask.id, { name, subject, date, completed })
+        } else {
+            await createTask({ name, subject, date })
+            statusFilter.value = "all"
         }
+        if (subjectFilter.value !== subject) subjectFilter.value = "all"
+        closeForm()
+        await refreshAfterChange(editing ? "Task updated." : "Task added successfully! 💗")
+    }, editingTask !== null)
+})
+
+
+const lookup = document.createElement("form")
+lookup.setAttribute("role", "search")
+lookup.setAttribute("aria-label", "Open a task by ID")
+const idInput = document.createElement("input")
+idInput.placeholder = "Task ID"
+idInput.setAttribute("aria-label", "Task ID")
+idInput.size = 7
+idInput.required = true
+const openButton = document.createElement("button")
+openButton.className = "pink-button"
+openButton.type = "submit"
+openButton.textContent = "Open"
+lookup.append(idInput, openButton)
+document.querySelector(".task-controls").appendChild(lookup)
+lookup.addEventListener("submit", event => {
+    event.preventDefault()
+    const id = idInput.value.trim()
+    if (!id || id === "." || id === "..") {
+        showMessage("Enter a task ID.", true)
+        return
     }
+    runAction(async () => {
+        const task = await getTaskById(id)
+        idInput.value = ""
+        openForm(task)
+    })
+})
 
-    return valid;
-}
+statusFilter.addEventListener("change", showTasks)
+subjectFilter.addEventListener("change", () => runAction(filterBySubject))
 
-function showMessage(message) {
-    $("#task-feedback")
-        .stop(true, true)
-        .text(message)
-        .hide()
-        .fadeIn(300)
-        .delay(2500)
-        .fadeOut(500);
-}
-
-document.getElementById("add-task-form").addEventListener(
-    "submit",
-    function(event) {
-        event.preventDefault();
-
-        if (validateTask() === false) {
-            showMessage("Please fix the errors above.");
-            return;
+function startTasks() {
+    list.textContent = "Loading tasks…"
+    runAction(async () => {
+        try {
+            await loadTasks()
+            if (requestedSubject && [...subjectFilter.options].some(option => option.value === requestedSubject)) {
+                subjectFilter.value = requestedSubject
+                requestedSubject = null
+                await filterBySubject()
+            }
+        } catch (error) {
+            list.replaceChildren()
+            const retry = document.createElement("button")
+            retry.type = "button"
+            retry.className = "pink-button"
+            retry.textContent = "Retry"
+            retry.addEventListener("click", startTasks)
+            list.appendChild(retry)
+            throw error
         }
-
-        let name = document.getElementById("new-task-title").value.trim();
-        let subject = document.getElementById("new-task-subject").value;
-        let date = document.getElementById("new-task-date").value;
-
-        let newTask = new Task(name, subject, date, false);
-
-        tasks.push(newTask);
-        saveTasks();
-
-        document.getElementById("task-filter").value = "all";
-        document.getElementById("subject-filter").value = "all";
-
-        showTasks();
-
-        document.getElementById("add-task-form").reset();
-
-        $("#add-task-form").hide();
-        $("#add-task-form").prop("hidden", true);
-
-        showMessage("Task added successfully! 💗");
-    }
-);
-
-document.getElementById("task-filter").addEventListener(
-    "change",
-    function() {
-        showTasks();
-    }
-);
-
-document.getElementById("subject-filter").addEventListener(
-    "change",
-    function() {
-        showTasks();
-    }
-);
-
-let focus = document.getElementById("daily-focus");
-
-focus.value = localStorage.getItem("studyPlannerFocus") || "";
-
-focus.addEventListener("input", function() {
-    localStorage.setItem("studyPlannerFocus", focus.value);
-});
-
-function updateSubjectFilter() {
-    let filter = document.getElementById("subject-filter");
-    let currentValue = filter.value;
-
-    filter.innerHTML = '<option value="all">All Subjects</option>';
-
-    for (let i = 0; i < subjects.length; i++) {
-        let option = document.createElement("option");
-        option.value = subjects[i];
-        option.textContent = subjects[i];
-        filter.appendChild(option);
-    }
-
-    filter.value = currentValue;
-
-    if (filter.value !== currentValue) {
-        filter.value = "all";
-    }
+    })
 }
-let goals = document.querySelectorAll(".goal-item input");
 
-let customGoals = [];
+loadSubjects()
+onPageOpen(startTasks)
 
-let savedGoals = localStorage.getItem("customStudyGoals");
 
-if (savedGoals !== null) {
-    try {
-        let data = JSON.parse(savedGoals);
+const focusNote = document.getElementById("daily-focus")
 
-        if (Array.isArray(data)) {
-            customGoals = data;
-        }
-    } catch (error) {
-        customGoals = [];
-    }
-}
+focusNote.value = localStorage.getItem("studyPlannerFocus") || ""
+
+focusNote.addEventListener("input", function() {
+    localStorage.setItem("studyPlannerFocus", focusNote.value)
+})
+
+let customGoals = readArray("customStudyGoals").filter(goal => typeof goal?.name === "string")
 
 function saveCustomGoals() {
-    localStorage.setItem("customStudyGoals", JSON.stringify(customGoals));
+    localStorage.setItem("customStudyGoals", JSON.stringify(customGoals))
 }
 
 function showCustomGoals() {
-    let container = document.getElementById("custom-goals");
-    container.innerHTML = "";
+    let container = document.getElementById("custom-goals")
+    container.innerHTML = ""
 
     for (let i = 0; i < customGoals.length; i++) {
-        let goal = customGoals[i];
+        let goal = customGoals[i]
 
-        let row = document.createElement("div");
-        row.className = "custom-goal-item";
+        let row = document.createElement("div")
+        row.className = "custom-goal-item"
 
-        let checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = goal.completed;
+        let checkbox = document.createElement("input")
+        checkbox.type = "checkbox"
+        checkbox.checked = goal.completed
+        checkbox.setAttribute("aria-label", "Complete goal " + goal.name)
 
-        let label = document.createElement("span");
-        label.textContent = goal.name;
+        let label = document.createElement("span")
+        label.textContent = goal.name
 
         if (goal.completed === true) {
-            label.style.textDecoration = "line-through";
+            label.style.textDecoration = "line-through"
         }
 
         checkbox.addEventListener("change", function() {
-            customGoals[i].completed = checkbox.checked;
-            saveCustomGoals();
-            showCustomGoals();
-        });
+            customGoals[i].completed = checkbox.checked
+            saveCustomGoals()
+            showCustomGoals()
+            const updated = container.children[i]?.querySelector("span")
+            if (updated) updated.animate([{ opacity: 0.4 }, { opacity: 1 }], 250)
+        })
 
-        let editButton = document.createElement("button");
-        editButton.type = "button";
-        editButton.textContent = "Edit";
-        editButton.className = "edit-goal";
+        let editButton = document.createElement("button")
+        editButton.type = "button"
+        editButton.textContent = "Edit"
+        editButton.className = "edit-goal"
 
         editButton.addEventListener("click", function() {
-            let newName = prompt("Edit your goal:", customGoals[i].name);
+            let newName = prompt("Edit your goal:", customGoals[i].name)
 
             if (newName === null) {
-                return;
+                return
             }
 
-            newName = newName.trim();
+            newName = newName.trim()
 
             if (newName.length < 3) {
-                alert("Goal must have at least 3 characters.");
-                return;
+                alert("Goal must have at least 3 characters.")
+                return
             }
 
-            customGoals[i].name = newName;
-            saveCustomGoals();
-            showCustomGoals();
-        });
+            customGoals[i].name = newName
+            saveCustomGoals()
+            showCustomGoals()
+        })
 
-        let deleteButton = document.createElement("button");
-        deleteButton.type = "button";
-        deleteButton.textContent = "Delete";
-        deleteButton.className = "delete-goal";
+        let deleteButton = document.createElement("button")
+        deleteButton.type = "button"
+        deleteButton.textContent = "Delete"
+        deleteButton.className = "delete-goal"
 
         deleteButton.addEventListener("click", function() {
             if (confirm("Delete this goal?")) {
-                customGoals.splice(i, 1);
-                saveCustomGoals();
-                showCustomGoals();
+                customGoals.splice(i, 1)
+                saveCustomGoals()
+                showCustomGoals()
             }
-        });
+        })
 
-        row.appendChild(checkbox);
-        row.appendChild(label);
-        row.appendChild(editButton);
-        row.appendChild(deleteButton);
+        row.appendChild(checkbox)
+        row.appendChild(label)
+        row.appendChild(editButton)
+        row.appendChild(deleteButton)
 
-        container.appendChild(row);
+        container.appendChild(row)
     }
 }
 
 document.getElementById("add-goal-btn").addEventListener("click", function() {
-    let input = document.getElementById("new-goal");
-    let error = document.getElementById("goal-error");
-    let name = input.value.trim();
+    let input = document.getElementById("new-goal")
+    let error = document.getElementById("goal-error")
+    let name = input.value.trim()
 
-    error.textContent = "";
+    error.textContent = ""
 
     if (name.length < 3) {
-        error.textContent = "Enter at least 3 characters.";
-        return;
+        error.textContent = "Enter at least 3 characters."
+        return
     }
 
     let newGoal = {
         name: name,
         completed: false
-    };
-
-    customGoals.push(newGoal);
-    saveCustomGoals();
-    showCustomGoals();
-
-    input.value = "";
-});
-
-showCustomGoals();
-
-for (let i = 0; i < goals.length; i++) {
-    let goal = goals[i];
-    let key = "studyGoal-" + goal.id;
-
-    goal.checked = localStorage.getItem(key) === "true";
-
-    goal.addEventListener("change", function() {
-        localStorage.setItem(key, goal.checked);
-    });
-}
-
-$("#show-task-form").on("click", function() {
-    let form = $("#add-task-form");
-
-    form.stop(true, true);
-
-    if (form.prop("hidden")) {
-        form.prop("hidden", false);
-        form.hide().slideDown(300);
-    } else {
-        form.slideUp(300, function() {
-            form.prop("hidden", true);
-        });
     }
-});
 
-$(".goals-card input").on("change", function() {
-    let goal = $(this).closest(".goal-item");
-    let label = goal.find("label");
+    customGoals.push(newGoal)
+    saveCustomGoals()
+    showCustomGoals()
 
-    label.fadeOut(150).fadeIn(150);
-});
+    input.value = ""
+})
 
-window.addEventListener("pageshow", function() {
-    loadTasks();
-    loadSubjects();
-    showTasks();
-});
+showCustomGoals()
 
-loadTasks();
-loadSubjects();
-showTasks();
 
 document.getElementById("book-search-form").addEventListener("submit", async function(event) {
-    event.preventDefault();
+    event.preventDefault()
 
-    let topic = document.getElementById("book-search-input").value.trim();
-    let status = document.getElementById("book-search-status");
-    let results = document.getElementById("book-results");
+    let topic = document.getElementById("book-search-input").value.trim()
+    let status = document.getElementById("book-search-status")
+    let results = document.getElementById("book-results")
 
-    results.innerHTML = "";
+    results.innerHTML = ""
 
     if (topic === "") {
-        status.textContent = "Please enter a topic.";
-        return;
+        status.textContent = "Please enter a topic."
+        return
     }
 
-    status.textContent = "Loading books...";
+    status.textContent = "Loading books..."
 
     try {
         let response = await fetch(
             "https://openlibrary.org/search.json?q=" +
             encodeURIComponent(topic) + "&limit=6"
-        );
+        )
 
         if (!response.ok) {
-            throw new Error("Failed to load books.");
+            throw new Error("Failed to load books.")
         }
 
-        let data = await response.json();
+        let data = await response.json()
 
         if (!Array.isArray(data.docs) || data.docs.length === 0) {
-            status.textContent = "No books found. Try another topic.";
-            return;
+            status.textContent = "No books found. Try another topic."
+            return
         }
 
-        status.textContent = "Books found!";
+        status.textContent = "Books found!"
 
         for (let i = 0; i < data.docs.length; i++) {
-            let book = data.docs[i];
+            let book = data.docs[i]
 
-            let card = document.createElement("article");
-            card.className = "book-card";
+            let card = document.createElement("article")
+            card.className = "book-card"
 
-            let title = document.createElement("h3");
-            title.textContent = book.title || "Unknown title";
+            let title = document.createElement("h3")
+            title.textContent = book.title || "Unknown title"
 
-            let author = document.createElement("p");
+            let author = document.createElement("p")
 
             if (book.author_name && book.author_name.length > 0) {
-                author.textContent = "Author: " + book.author_name[0];
+                author.textContent = "Author: " + book.author_name[0]
             } else {
-                author.textContent = "Author unknown";
+                author.textContent = "Author unknown"
             }
 
-            card.appendChild(title);
-            card.appendChild(author);
-            results.appendChild(card);
+            card.appendChild(title)
+            card.appendChild(author)
+            results.appendChild(card)
         }
 
     } catch (error) {
-        status.textContent = "Could not load books. Please try again.";
+        status.textContent = "Could not load books. Please try again."
     }
-});
+})
 
-let bookSuggestions = document.querySelectorAll(".book-suggestion");
+let bookSuggestions = document.querySelectorAll(".book-suggestion")
 
 for (let i = 0; i < bookSuggestions.length; i++) {
     bookSuggestions[i].addEventListener("click", function() {
-        let topic = bookSuggestions[i].getAttribute("data-topic");
+        let topic = bookSuggestions[i].getAttribute("data-topic")
 
-        document.getElementById("book-search-input").value = topic;
+        document.getElementById("book-search-input").value = topic
 
-        document.getElementById("book-search-form").requestSubmit();
-    });
+        document.getElementById("book-search-form").requestSubmit()
+    })
 }
+
+const taskStyles = document.createElement("style")
+taskStyles.textContent = `
+.task-controls form[role="search"] {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+}
+.task-controls form[hidden] { display: none; }
+.task-controls form[role="search"] input {
+    width: 88px;
+    min-width: 0;
+    padding: 9px 10px;
+    font: inherit;
+    color: #392d38;
+    background: white;
+    border: 1px solid #ffc0cb;
+    border-radius: 10px;
+}
+.task-controls form[role="search"] input:focus {
+    outline: 2px solid #e58090;
+    outline-offset: 2px;
+}
+.task-controls select { max-width: min(100%, 215px); }
+.tasks-page #add-task-form {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    margin-bottom: 12px;
+    gap: 9px;
+}
+#add-task-form .field-error:empty,
+#add-task-form input[hidden] { display: none; }
+#add-task-form label { display: block; }
+.tasks-page button:disabled { cursor: wait; opacity: .72; }
+.tasks-page .subject-card, .tasks-page .task-info,
+.tasks-page #task-feedback { min-width: 0; overflow-wrap: anywhere; }
+.tasks-page #task-feedback[role="alert"] {
+    padding: 9px 12px;
+    background: #fff0f3;
+    border-radius: 10px;
+}
+@media (max-width: 576px) {
+    .task-controls select { max-width: 100%; }
+    .task-controls form[role="search"] input { flex: 1; }
+    .task-controls form[role="search"] button { width: auto; }
+    .task-item { flex-wrap: wrap; gap: 10px; }
+    .task-item .task-info { flex: 1 1 calc(100% - 30px); }
+    .task-item .edit-task { margin-left: 28px; }
+    .task-item .delete-task { margin-left: 0; }
+}
+`
+document.head.appendChild(taskStyles)
+
