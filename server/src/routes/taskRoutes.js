@@ -8,16 +8,19 @@ import {
     deleteTaskController
 } from "../controllers/taskController.js";
 
+import { validateTaskId } from "../middleware/validateTaskId.js";
+import { validateTask } from "../middleware/validateTask.js";
+
 const router = express.Router();
 
 router.get("/", getTasks);
 
-router.get("/:id", getTask);
+router.get("/:id", validateTaskId, getTask);
 
-router.post("/", createTaskController);
+router.post("/", validateTask, createTaskController);
 
-router.put("/:id", updateTaskController);
+router.put("/:id", validateTaskId, validateTask, updateTaskController);
 
-router.delete("/:id", deleteTaskController);
+router.delete("/:id", validateTaskId, deleteTaskController);
 
 export default router;
