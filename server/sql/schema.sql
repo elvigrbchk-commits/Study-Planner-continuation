@@ -12,7 +12,7 @@ CREATE TABLE subjects (
 
 CREATE TABLE tasks (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
+    name VARCHAR(255) NOT NULL CHECK (LENGTH(TRIM(name)) > 0),
     user_id INTEGER NOT NULL REFERENCES users(id),
     subject_id INTEGER NOT NULL REFERENCES subjects(id),
     date DATE NOT NULL,
