@@ -1,37 +1,15 @@
-
-const defaultSubjects = [
-    {
-        name: "Operating Systems",
-        description: "Linux commands and shell scripts."
-    },
-    {
-        name: "Web Technologies",
-        description: "HTML, CSS and responsive web design."
-    },
-    {
-        name: "Finance",
-        description: "Financial statements and analysis."
-    },
-    {
-        name: "Analytical Methods",
-        description: "Probability and analytical methods."
-    }
-];
+"use strict";
 
 class Subject {
-    constructor(name, description) {
+    constructor(id, name, description) {
+        this.id = id;
         this.name = name;
-        this.description = description;
-    }
-
-    update(name, description) {
-        this.name = name;
-        this.description = description;
+        this.description = description || "";
     }
 
     getProgress(tasks) {
         const related = tasks.filter(
-            task => task.subject === this.name
+            task => task.subject_id === this.id
         );
 
         const completed = related.filter(
@@ -39,7 +17,6 @@ class Subject {
         ).length;
 
         const total = related.length;
-
         const percent = total === 0
             ? 0
             : Math.round(completed / total * 100);
@@ -48,42 +25,10 @@ class Subject {
     }
 }
 
-function readArray(key, fallback) {
-    try {
-        const saved = localStorage.getItem(key);
-
-        if (saved === null) {
-            return fallback;
-        }
-
-        const data = JSON.parse(saved);
-
-        return Array.isArray(data) ? data : fallback;
-    } catch (error) {
-        console.warn("Invalid saved data:", key);
-        return fallback;
-    }
-}
-
-function loadSubjects() {
-    const data = readArray("subjects", defaultSubjects);
-
-    return data
-        .filter(item =>
-            item &&
-            typeof item.name === "string" &&
-            item.name.trim() !== ""
-        )
-        .map(item => new Subject(
-            item.name.trim(),
-            typeof item.description === "string"
-                ? item.description
-                : ""
-        ));
-}
-
-let subjects = loadSubjects();
-let editingIndex = -1;
+let subjects = [];
+let tasks = [];
+let editingId = null;
+let busy = false;
 
 const grid = document.querySelector(".subjects-grid");
 const form = document.querySelector(".subject-form");
@@ -92,20 +37,18 @@ const descriptionInput = document.getElementById("subject-description");
 const searchInput = document.getElementById("subject-search");
 const feedback = document.getElementById("subject-feedback");
 
-function saveSubjects() {
-    localStorage.setItem(
-        "subjects",
-        JSON.stringify(subjects)
-    );
-}
+async function loadData() {
+    const [subjectData, taskData] = await Promise.all([
+        StudyAPI.getSubjects(),
+        StudyAPI.getTasks()
+    ]);
 
-function getTasks() {
-    return readArray("studyPlannerTasks", [])
-        .filter(task =>
-            task &&
-            typeof task.subject === "string" &&
-            typeof task.completed === "boolean"
-        );
+    subjects = subjectData.map(item =>
+        new Subject(item.id, item.name, item.description)
+    );
+
+    tasks = taskData;
+    showSubjects();
 }
 
 function showMessage(text) {
@@ -116,11 +59,10 @@ function showSubjects() {
     grid.innerHTML = "";
 
     const query = searchInput.value.trim().toLowerCase();
-    const tasks = getTasks();
 
     let visible = 0;
 
-    subjects.forEach(function(subject, index) {
+    subjects.forEach(function(subject) {
         const text = (
             subject.name + " " + subject.description
         ).toLowerCase();
@@ -181,7 +123,10 @@ function showSubjects() {
         actions.className = "subject-actions";
 
         const viewButton = document.createElement("a");
-        viewButton.href = "tasks.html";
+        viewButton.href =
+            "tasks.html?subject=" +
+            encodeURIComponent(subject.name);
+
         viewButton.textContent = "View Tasks";
 
         const editButton = document.createElement("button");
@@ -189,7 +134,9 @@ function showSubjects() {
         editButton.textContent = "Edit";
 
         editButton.addEventListener("click", function() {
-            editingIndex = index;
+            if (busy) return;
+
+            editingId = subject.id;
 
             nameInput.value = subject.name;
             descriptionInput.value = subject.description;
@@ -209,27 +156,39 @@ function showSubjects() {
         deleteButton.type = "button";
         deleteButton.textContent = "Delete";
 
-        deleteButton.addEventListener("click", function() {
-            const answer = confirm(
-                "Delete " + subject.name +
-                "? Existing tasks will be kept."
-            );
+        deleteButton.addEventListener("click", async function() {
+            if (busy) return;
 
-            if (answer === false) {
+            if (stats.total > 0) {
+                showMessage(
+                    "Cannot delete a subject with existing tasks."
+                );
                 return;
             }
 
-            subjects.splice(index, 1);
-            saveSubjects();
+            const answer = confirm(
+                "Delete " + subject.name + "?"
+            );
 
-            if (editingIndex === index) {
-                resetForm();
-            } else if (editingIndex > index) {
-                editingIndex--;
+            if (!answer) return;
+
+            busy = true;
+
+            try {
+                await StudyAPI.deleteSubject(subject.id);
+
+                if (editingId === subject.id) {
+                    resetForm();
+                }
+
+                await loadData();
+
+                showMessage("Subject deleted successfully!");
+            } catch (error) {
+                showMessage(error.message);
+            } finally {
+                busy = false;
             }
-
-            showSubjects();
-            showMessage("Subject deleted successfully!");
         });
 
         actions.append(
@@ -262,7 +221,7 @@ function showSubjects() {
 }
 
 function resetForm() {
-    editingIndex = -1;
+    editingId = null;
     form.reset();
 
     form.querySelector(
@@ -270,8 +229,10 @@ function resetForm() {
     ).textContent = "Add";
 }
 
-form.addEventListener("submit", function(event) {
+form.addEventListener("submit", async function(event) {
     event.preventDefault();
+
+    if (busy) return;
 
     const name = nameInput.value.trim();
     const description = descriptionInput.value.trim();
@@ -283,9 +244,9 @@ form.addEventListener("submit", function(event) {
     nameError.textContent = "";
     descriptionError.textContent = "";
 
-    if (name.length < 3) {
+    if (name.length < 3 || name.length > 100) {
         nameError.textContent =
-            "Enter at least 3 characters.";
+            "Enter between 3 and 100 characters.";
         return;
     }
 
@@ -295,8 +256,8 @@ form.addEventListener("submit", function(event) {
         return;
     }
 
-    const duplicate = subjects.some(function(subject, index) {
-        return index !== editingIndex &&
+    const duplicate = subjects.some(function(subject) {
+        return subject.id !== editingId &&
             subject.name.toLowerCase() === name.toLowerCase();
     });
 
@@ -306,51 +267,46 @@ form.addEventListener("submit", function(event) {
         return;
     }
 
-    const wasEditing = editingIndex !== -1;
+    const wasEditing = editingId !== null;
 
-    if (wasEditing) {
-        const oldName = subjects[editingIndex].name;
+    busy = true;
 
-        subjects[editingIndex].update(name, description);
-        if (oldName !== name) {
-            const tasks = readArray("studyPlannerTasks", null);
-
-            if (tasks !== null) {
-                tasks.forEach(function(task) {
-                    if (task && task.subject === oldName) {
-                        task.subject = name;
-                    }
-                });
-
-                localStorage.setItem(
-                    "studyPlannerTasks",
-                    JSON.stringify(tasks)
-                );
-            }
+    try {
+        if (wasEditing) {
+            await StudyAPI.updateSubject(editingId, {
+                name,
+                description
+            });
+        } else {
+            await StudyAPI.createSubject({
+                name,
+                description
+            });
         }
-    } else {
-        const newSubject = new Subject(name, description);
-        subjects.push(newSubject);
+
+        resetForm();
+
+        document.querySelector(".add-subject").open = false;
+
+        await loadData();
+
+        showMessage(
+            wasEditing
+                ? "Subject updated successfully!"
+                : "Subject added successfully!"
+        );
+
+    } catch (error) {
+        showMessage(error.message);
+    } finally {
+        busy = false;
     }
-
-    saveSubjects();
-    resetForm();
-
-    document.querySelector(".add-subject").open = false;
-
-    showSubjects();
-
-    showMessage(
-        wasEditing
-            ? "Subject updated successfully!"
-            : "Subject added successfully!"
-    );
 });
 
 searchInput.addEventListener("input", showSubjects);
-window.addEventListener("pageshow", function() {
-    subjects = loadSubjects();
-    showSubjects();
-});
 
-showSubjects();
+window.addEventListener("pageshow", function() {
+    loadData().catch(error => {
+        showMessage(error.message);
+    });
+});
