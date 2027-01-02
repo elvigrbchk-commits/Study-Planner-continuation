@@ -1,73 +1,55 @@
 "use strict"
-const API_URL = "/api/tasks"
+const DEMO_USER_ID = 1
+let subjects = []
 
-async function apiRequest(path = "", method = "GET", data) {
-    const options = { method, cache: "no-store" }
-    if (data !== undefined) {
-        options.headers = { "Content-Type": "application/json" }
-        options.body = JSON.stringify(data)
+function normalizeTask(task) {
+    if (!task || !Number.isInteger(task.id) ||
+        !Number.isInteger(task.subject_id) || !Number.isInteger(task.user_id) ||
+        typeof task.name !== "string" || typeof task.date !== "string" ||
+        typeof task.completed !== "boolean") {
+        throw new Error("Unexpected task response from PostgreSQL API.")
     }
-
-    let response
-    try {
-        response = await fetch(API_URL + path, options)
-    } catch {
-        throw new Error("Cannot reach the task server. Check your connection and try again.")
-    }
-
-   
-    if (response.status === 204) return null
-
-    const body = await response.json().catch(() => null)
-    if (!response.ok) {
-        const message = body?.message || body?.error?.message || body?.error
-        const error = new Error(response.status + " — " +
-            (typeof message === "string" ? message : response.statusText || "Request failed"))
-        error.status = response.status
-        throw error
-    }
-
-    return body
-}
-
-function isTask(task) {
-    return task && Number.isInteger(task.id) &&
-        typeof task.name === "string" && typeof task.subject === "string" &&
-        typeof task.date === "string" && typeof task.completed === "boolean"
+    return { ...task, date: task.date.slice(0, 10),
+        subject: task.subject || subjects.find(s => s.id === task.subject_id)?.name || "Unknown subject" }
 }
 
 async function getTasks(subject = "") {
-    const query = subject ? "?subject=" + encodeURIComponent(subject) : ""
-    const body = await apiRequest(query)
-    const list = body?.tasks ?? body?.data ?? body
-    if (!Array.isArray(list) || !list.every(isTask)) {
-        throw new Error("Expected a task list from /api/tasks. Open this page through Express.")
-    }
-    return list
+    const list = (await StudyAPI.getTasks()).map(normalizeTask)
+    return subject ? list.filter(task => task.subject === subject) : list
 }
 
 async function getTaskById(id) {
-    const body = await apiRequest("/" + encodeURIComponent(id))
-    const task = body?.task ?? body?.data ?? body
-    if (!isTask(task) || task.id !== Number(id)) {
-        throw new Error("The server returned an unexpected task.")
+    const body = await StudyAPI.request("/tasks/" + encodeURIComponent(id))
+    return normalizeTask(body?.task ?? body?.data ?? body)
+}
+
+async function resolveSubject(name) {
+    const existing = subjects.find(s => s.name.toLowerCase() === name.toLowerCase())
+    if (existing) return existing.id
+    if (name.length < 3 || name.length > 100) {
+        throw new Error("Subject name must contain 3 to 100 characters.")
     }
-    return task
+    await StudyAPI.createSubject({ name, description: "Created from Tasks" })
+    subjects = await StudyAPI.getSubjects()
+    const created = subjects.find(s => s.name.toLowerCase() === name.toLowerCase())
+    if (!created) throw new Error("New subject could not be loaded.")
+    return created.id
 }
 
-function createTask({ name, subject, date }) {
-    return apiRequest("", "POST", { name, subject, date, completed: false })
+async function createTask({ name, subject, date }) {
+    const subject_id = await resolveSubject(subject)
+    return StudyAPI.createTask({ name, user_id: DEMO_USER_ID, subject_id, date, completed: false })
 }
 
-
-function updateTask(id, { name, subject, date, completed }) {
-    return apiRequest("/" + id, "PUT", { name, subject, date, completed })
+async function updateTask(id, { name, subject, date, completed, user_id, subject_id }) {
+    const resolvedId = subject_id ?? await resolveSubject(subject)
+    return StudyAPI.updateTask(id, { name, user_id: user_id ?? DEMO_USER_ID,
+        subject_id: resolvedId, date, completed })
 }
 
 function deleteTask(id) {
-    return apiRequest("/" + id, "DELETE")
+    return StudyAPI.deleteTask(id)
 }
-
 
 function onPageOpen(load) {
     load()
@@ -77,12 +59,7 @@ function onPageOpen(load) {
 }
 
 
-const defaultSubjects = [
-    { name: "Operating Systems", description: "Linux commands and shell scripts." },
-    { name: "Web Technologies", description: "HTML, CSS and responsive web design." },
-    { name: "Finance", description: "Financial statements and analysis." },
-    { name: "Analytical Methods", description: "Probability and analytical methods." }
-]
+
 
 function readArray(key, fallback = []) {
     try {
@@ -93,19 +70,7 @@ function readArray(key, fallback = []) {
     }
 }
 
-function getSubjects(tasks = []) {
-    const subjects = readArray("subjects", defaultSubjects)
-        .filter(item => typeof item?.name === "string" && item.name.trim())
-        .map(item => ({ name: item.name, description: item.description || "" }))
 
-     
-    for (const task of tasks) {
-        if (!subjects.some(subject => subject.name === task.subject)) {
-            subjects.push({ name: task.subject, description: "" })
-        }
-    }
-    return subjects
-}
 
 const form = document.getElementById("add-task-form")
 const toggleForm = document.getElementById("show-task-form")
@@ -168,7 +133,6 @@ async function runAction(action, refreshMissing = false) {
 }
 
 function loadSubjects() {
-    const subjects = getSubjects(tasks)
     const selected = subjectFilter.value
     const current = subjectInput.value
     subjectFilter.replaceChildren(new Option("All Subjects", "all"))
@@ -185,6 +149,7 @@ function loadSubjects() {
 }
 
 async function loadTasks() {
+    subjects = await StudyAPI.getSubjects()
     tasks = await getTasks()
     loadSubjects()
     updateSummary()
@@ -199,7 +164,7 @@ async function filterBySubject() {
     if (subject === "all") return loadTasks()
 
     try {
-        visibleTasks = await getTasks(subject)
+        visibleTasks = tasks.filter(task => task.subject === subject)
         showTasks()
     } catch (error) {
         subjectFilter.value = "all"
@@ -253,7 +218,7 @@ function showSubjectCards(subjects) {
         title.textContent = subject.name
         const description = document.createElement("p")
         description.textContent = subject.description
-        const total = tasks.filter(task => task.subject === subject.name).length
+        const total = tasks.filter(task => task.subject_id === subject.id).length
         const count = document.createElement("p")
         count.textContent = total === 1 ? "1 Task" : total + " Tasks"
         card.append(title, description, count)
@@ -405,8 +370,8 @@ document.addEventListener("keydown", event => {
 function validateTask(name, subject, date) {
     clearFormErrors()
     let valid = true
-    if (name.length < 3) {
-        document.getElementById("task-title-error").textContent = "Enter at least 3 characters."
+    if (name.length < 3 || name.length > 255) {
+        document.getElementById("task-title-error").textContent = "Enter 3 to 255 characters."
         valid = false
     }
     if (!subject) {
@@ -438,7 +403,7 @@ form.addEventListener("submit", event => {
         const editing = editingTask !== null
         if (editing) {
             const completed = editingTask.completed
-            await updateTask(editingTask.id, { name, subject, date, completed })
+            await updateTask(editingTask.id, { name, subject, date, completed, user_id: editingTask.user_id })
         } else {
             await createTask({ name, subject, date })
             statusFilter.value = "all"
@@ -467,7 +432,7 @@ document.querySelector(".task-controls").appendChild(lookup)
 lookup.addEventListener("submit", event => {
     event.preventDefault()
     const id = idInput.value.trim()
-    if (!id || id === "." || id === "..") {
+    if (!/^\d+$/.test(id) || Number(id) < 1 || Number(id) > 2147483647) {
         showMessage("Enter a task ID.", true)
         return
     }
@@ -504,7 +469,6 @@ function startTasks() {
     })
 }
 
-loadSubjects()
 onPageOpen(startTasks)
 
 
@@ -642,26 +606,18 @@ document.getElementById("book-search-form").addEventListener("submit", async fun
     status.textContent = "Loading books..."
 
     try {
-        let response = await fetch(
-            "https://openlibrary.org/search.json?q=" +
-            encodeURIComponent(topic) + "&limit=6"
-        )
+        const data = await StudyAPI.request("/books/search?q=" + encodeURIComponent(topic))
 
-        if (!response.ok) {
-            throw new Error("Failed to load books.")
-        }
+        if (!Array.isArray(data) || data.length === 0) {
 
-        let data = await response.json()
-
-        if (!Array.isArray(data.docs) || data.docs.length === 0) {
             status.textContent = "No books found. Try another topic."
             return
         }
 
         status.textContent = "Books found!"
 
-        for (let i = 0; i < data.docs.length; i++) {
-            let book = data.docs[i]
+        for (let i = 0; i < data.length; i++) {
+            let book = data[i]
 
             let card = document.createElement("article")
             card.className = "book-card"
@@ -671,8 +627,8 @@ document.getElementById("book-search-form").addEventListener("submit", async fun
 
             let author = document.createElement("p")
 
-            if (book.author_name && book.author_name.length > 0) {
-                author.textContent = "Author: " + book.author_name[0]
+            if (book.author) {
+                author.textContent = "Author: " + book.author
             } else {
                 author.textContent = "Author unknown"
             }
@@ -751,4 +707,3 @@ taskStyles.textContent = `
 }
 `
 document.head.appendChild(taskStyles)
-
